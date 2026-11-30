@@ -120,6 +120,15 @@ public class TransactionPersistenceAdapter implements TransactionRepositoryPort 
                 .toList();
     }
 
+    @Override
+    public List<Transaction> findVisibleByUserIdBetween(Long userId, Instant startInclusive, Instant endExclusive) {
+        return repository.findVisibleByUserIdBetween(userId, TransactionType.TRANSFER,
+                        TransactionStatus.APPROVED, startInclusive, endExclusive)
+                .stream()
+                .map(this::toDomain)
+                .toList();
+    }
+
     private TransactionEntity toEntity(Transaction transaction) {
         return new TransactionEntity(
                 transaction.getId(),

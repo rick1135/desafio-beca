@@ -11,6 +11,7 @@ import tools.jackson.databind.exc.InvalidFormatException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -31,7 +32,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleInvalidTransaction(
             InvalidTransactionException ex
     ) {
-        return response(HttpStatus.BAD_REQUEST, ex.getMessage(), Map.of());
+        return response(HttpStatus.BAD_REQUEST, ex.getMessage(), ex.getDetails());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -173,7 +174,7 @@ public class GlobalExceptionHandler {
             String message,
             Map<String, String> details
     ) {
-        return ResponseEntity.status(status).body(new ApiErrorResponse(
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(new ApiErrorResponse(
                 status.value(),
                 status.getReasonPhrase(),
                 message,

@@ -32,5 +32,6 @@ springdoc:
     - /transactions/**
     - /balance
     - /expenses/**
+    - /reports/transactions/csv
   default-produces-media-type: application/json
   override-with-generic-response: false
