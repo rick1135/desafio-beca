@@ -18,4 +18,5 @@ public interface TransactionRepositoryPort {
     );
     List<Transaction> findApprovedIncomingTransfersByUserId(Long userId);
     List<Transaction> findVisibleByUserId(Long userId);
+    List<Transaction> findVisibleByUserIdBetween(Long userId, Instant startInclusive, Instant endExclusive);
 }

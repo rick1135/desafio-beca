@@ -5,6 +5,7 @@ import com.beca.transactions.application.usecase.TransactionReportService;
 import com.beca.transactions.domain.model.AuthenticatedUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -40,16 +41,24 @@ public class TransactionReportController {
 
     @Operation(
             summary = "Exportar relatório de transações em CSV",
-            description = "Gera um relatório CSV consolidado com o histórico de transações do usuário no período especificado. Se as datas forem omitidas, utiliza o mês corrente."
+            description = """
+                    Exporta as transações originadas pelo usuário autenticado e as transferências aprovadas que ele recebeu.
+                    Informe dataInicio e dataFim juntas ou omita ambas para usar o mês atual em America/Sao_Paulo.
+                    As duas datas são inclusivas e o intervalo máximo é de um ano.
+                    O CSV usa UTF-8 com BOM, ponto e vírgula entre colunas e vírgula decimal.
+                    """
     )
     @ApiResponse(
             responseCode = "200",
             description = "Relatório CSV gerado com sucesso",
-            content = @Content(mediaType = "text/csv")
+            headers = @Header(name = HttpHeaders.CONTENT_DISPOSITION,
+                    schema = @Schema(type = "string", example = "attachment; filename=\"transacoes.csv\"")),
+            content = @Content(mediaType = "text/csv", schema = @Schema(type = "string", format = "binary"))
     )
     @ApiResponse(
             responseCode = "400",
-            description = "Intervalo de datas inválido",
+            description = "Data ausente, formato inválido, intervalo invertido ou superior a um ano. "
+                    + "O campo details identifica os parâmetros que precisam ser corrigidos.",
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiErrorResponse.class))
     )
@@ -62,10 +71,10 @@ public class TransactionReportController {
     @GetMapping(value = "/csv", produces = "text/csv; charset=UTF-8")
     public ResponseEntity<byte[]> downloadCsv(
             @AuthenticationPrincipal AuthenticatedUser user,
-            @Parameter(description = "Data inicial no formato ISO (YYYY-MM-DD)", example = "2026-11-01")
+            @Parameter(description = "Data inicial inclusiva (AAAA-MM-DD). Informe junto com dataFim.", example = "2026-11-01")
             @RequestParam(name = "dataInicio", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dataInicio,
-            @Parameter(description = "Data final no formato ISO (YYYY-MM-DD)", example = "2026-11-30")
+            @Parameter(description = "Data final inclusiva (AAAA-MM-DD). Informe junto com dataInicio.", example = "2026-11-30")
             @RequestParam(name = "dataFim", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dataFim
     ) {

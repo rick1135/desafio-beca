@@ -22,14 +22,14 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
@@ -39,6 +39,8 @@ class TransactionReportServiceTest {
     private static final Clock FIXED_CLOCK = Clock.fixed(
             Instant.parse("2026-11-15T12:00:00Z"), ZONE
     );
+    private static final Instant NOVEMBER_START = Instant.parse("2026-11-01T03:00:00Z");
+    private static final Instant DECEMBER_START = Instant.parse("2026-12-01T03:00:00Z");
 
     @Mock
     private TransactionRepositoryPort transactions;
@@ -55,16 +57,12 @@ class TransactionReportServiceTest {
     void whenDatesAreNull_shouldDefaultToCurrentMonth() {
         // given
         Long userId = 1L;
-        Transaction octTx = createTransaction(1L, TransactionType.PURCHASE, "100.00", "Alimentação",
-                "Compra Outubro", Instant.parse("2026-10-31T20:00:00Z"), TransactionStatus.APPROVED, null, List.of());
         Transaction novTxStart = createTransaction(2L, TransactionType.PURCHASE, "50.00", "Alimentação",
                 "Compra Início Novembro", Instant.parse("2026-11-01T10:00:00Z"), TransactionStatus.APPROVED, null, List.of());
         Transaction novTxEnd = createTransaction(3L, TransactionType.WITHDRAW, "80.00", "Retirada",
                 "Saque Fim Novembro", Instant.parse("2026-11-30T22:00:00Z"), TransactionStatus.APPROVED, null, List.of());
-        Transaction decTx = createTransaction(4L, TransactionType.PURCHASE, "200.00", "Transporte",
-                "Compra Dezembro", Instant.parse("2026-12-01T10:00:00Z"), TransactionStatus.APPROVED, null, List.of());
-
-        given(transactions.findVisibleByUserId(userId)).willReturn(List.of(novTxEnd, novTxStart, octTx, decTx));
+        given(transactions.findVisibleByUserIdBetween(userId, NOVEMBER_START, DECEMBER_START))
+                .willReturn(List.of(novTxEnd, novTxStart));
 
         // when
         byte[] csvBytes = service.generateCsvReport(userId, null, null);
@@ -73,8 +71,6 @@ class TransactionReportServiceTest {
         // then
         assertTrue(csv.contains("Compra Início Novembro"));
         assertTrue(csv.contains("Saque Fim Novembro"));
-        assertFalse(csv.contains("Compra Outubro"));
-        assertFalse(csv.contains("Compra Dezembro"));
     }
 
     @Test
@@ -82,14 +78,10 @@ class TransactionReportServiceTest {
     void whenCustomDateRangeProvided_shouldFilterCorrectly() {
         // given
         Long userId = 1L;
-        Transaction beforeRange = createTransaction(1L, TransactionType.PURCHASE, "40.00", "Lazer",
-                "Antes do período", Instant.parse("2026-11-09T15:00:00Z"), TransactionStatus.APPROVED, null, List.of());
         Transaction insideRange = createTransaction(2L, TransactionType.PURCHASE, "150.00", "Alimentação",
                 "Dentro do período", Instant.parse("2026-11-15T15:00:00Z"), TransactionStatus.APPROVED, null, List.of());
-        Transaction afterRange = createTransaction(3L, TransactionType.PURCHASE, "90.00", "Transporte",
-                "Depois do período", Instant.parse("2026-11-21T15:00:00Z"), TransactionStatus.APPROVED, null, List.of());
-
-        given(transactions.findVisibleByUserId(userId)).willReturn(List.of(afterRange, insideRange, beforeRange));
+        given(transactions.findVisibleByUserIdBetween(userId, Instant.parse("2026-11-10T03:00:00Z"),
+                Instant.parse("2026-11-21T03:00:00Z"))).willReturn(List.of(insideRange));
 
         // when
         byte[] csvBytes = service.generateCsvReport(userId, LocalDate.parse("2026-11-10"), LocalDate.parse("2026-11-20"));
@@ -97,8 +89,6 @@ class TransactionReportServiceTest {
 
         // then
         assertTrue(csv.contains("Dentro do período"));
-        assertFalse(csv.contains("Antes do período"));
-        assertFalse(csv.contains("Depois do período"));
     }
 
     @Test
@@ -113,6 +103,7 @@ class TransactionReportServiceTest {
         InvalidTransactionException ex = assertThrows(InvalidTransactionException.class,
                 () -> service.generateCsvReport(userId, start, end));
         assertEquals("A data inicial deve ser anterior ou igual à data final.", ex.getMessage());
+        assertEquals(Set.of("dataInicio", "dataFim"), ex.getDetails().keySet());
         verifyNoInteractions(transactions);
     }
 
@@ -127,6 +118,7 @@ class TransactionReportServiceTest {
         InvalidTransactionException ex = assertThrows(InvalidTransactionException.class,
                 () -> service.generateCsvReport(userId, start, null));
         assertEquals("Para filtrar por período, informe a data inicial e a data final.", ex.getMessage());
+        assertEquals(Set.of("dataFim"), ex.getDetails().keySet());
         verifyNoInteractions(transactions);
     }
 
@@ -141,6 +133,7 @@ class TransactionReportServiceTest {
         InvalidTransactionException ex = assertThrows(InvalidTransactionException.class,
                 () -> service.generateCsvReport(userId, null, end));
         assertEquals("Para filtrar por período, informe a data inicial e a data final.", ex.getMessage());
+        assertEquals(Set.of("dataInicio"), ex.getDetails().keySet());
         verifyNoInteractions(transactions);
     }
 
@@ -156,28 +149,17 @@ class TransactionReportServiceTest {
         InvalidTransactionException ex = assertThrows(InvalidTransactionException.class,
                 () -> service.generateCsvReport(userId, start, end));
         assertEquals("O período do relatório não pode ser superior a 1 ano.", ex.getMessage());
+        assertEquals(Set.of("dataInicio", "dataFim"), ex.getDetails().keySet());
         verifyNoInteractions(transactions);
     }
 
     @Test
-    @DisplayName("não deve gerar erro 500 nem NPE quando transação não possuir data de criação")
-    void whenTransactionHasNullCreationDate_shouldSkipWithoutThrowingException() {
-        // given
-        Long userId = 1L;
-        Transaction txWithDate = createTransaction(1L, TransactionType.PURCHASE, "50.00", "Alimentação",
-                "Com data", Instant.parse("2026-11-10T10:00:00Z"), TransactionStatus.APPROVED, null, List.of());
-        Transaction txWithoutDate = createTransaction(2L, TransactionType.PURCHASE, "30.00", "Lazer",
-                "Sem data", null, TransactionStatus.APPROVED, null, List.of());
+    @DisplayName("deve aceitar intervalo de exatamente um ano")
+    void acceptsExactlyOneYear() {
+        service.generateCsvReport(1L, LocalDate.parse("2025-11-10"), LocalDate.parse("2026-11-10"));
 
-        given(transactions.findVisibleByUserId(userId)).willReturn(List.of(txWithDate, txWithoutDate));
-
-        // when
-        byte[] csvBytes = service.generateCsvReport(userId, null, null);
-        String csv = new String(csvBytes, StandardCharsets.UTF_8);
-
-        // then
-        assertTrue(csv.contains("Com data"));
-        assertFalse(csv.contains("Sem data"));
+        then(transactions).should().findVisibleByUserIdBetween(
+                1L, Instant.parse("2025-11-10T03:00:00Z"), Instant.parse("2026-11-11T03:00:00Z"));
     }
 
     @Test
@@ -190,7 +172,7 @@ class TransactionReportServiceTest {
         Transaction txFormula2 = createTransaction(2L, TransactionType.PURCHASE, "20.00", "-categoria",
                 "@administrador", Instant.parse("2026-11-10T11:00:00Z"), TransactionStatus.APPROVED, null, List.of());
 
-        given(transactions.findVisibleByUserId(userId)).willReturn(List.of(txFormula1, txFormula2));
+        given(transactions.findVisibleByUserIdBetween(userId, NOVEMBER_START, DECEMBER_START)).willReturn(List.of(txFormula1, txFormula2));
 
         // when
         byte[] csvBytes = service.generateCsvReport(userId, null, null);
@@ -208,7 +190,7 @@ class TransactionReportServiceTest {
     void csvContent_shouldStartWithUtf8BomAndHeader() {
         // given
         Long userId = 1L;
-        given(transactions.findVisibleByUserId(userId)).willReturn(List.of());
+        given(transactions.findVisibleByUserIdBetween(userId, NOVEMBER_START, DECEMBER_START)).willReturn(List.of());
 
         // when
         byte[] csvBytes = service.generateCsvReport(userId, null, null);
@@ -221,7 +203,7 @@ class TransactionReportServiceTest {
         assertEquals((byte) 0xBF, csvBytes[2]);
 
         String csvString = new String(csvBytes, StandardCharsets.UTF_8);
-        String expectedHeader = "\uFEFFdata;tipo;categoria;descricao;valor_brl;status;motivo_rejeicao;valor_usd;valor_eur\n";
+        String expectedHeader = "\uFEFFdata;tipo;categoria;descricao;valor_brl;status;motivo_rejeicao;valor_usd;valor_eur\r\n";
         assertEquals(expectedHeader, csvString);
     }
 
@@ -235,19 +217,19 @@ class TransactionReportServiceTest {
         ExchangeRate eurRate = new ExchangeRate(ExchangeCurrency.EUR, new BigDecimal("6.00"),
                 LocalDate.parse("2026-11-10"), LocalDateTime.parse("2026-11-10T13:00:00"), "Fechamento");
 
-        Transaction tx = createTransaction(1L, TransactionType.PURCHASE, "150.00", "Alimentação",
+        Transaction tx = createTransaction(1L, TransactionType.PURCHASE, "150.50", "Alimentação",
                 "Almoço executivo", Instant.parse("2026-11-10T15:00:00Z"),
                 TransactionStatus.APPROVED, null, List.of(usdRate, eurRate));
 
-        given(transactions.findVisibleByUserId(userId)).willReturn(List.of(tx));
+        given(transactions.findVisibleByUserIdBetween(userId, NOVEMBER_START, DECEMBER_START)).willReturn(List.of(tx));
 
         // when
         byte[] csvBytes = service.generateCsvReport(userId, null, null);
         String csv = new String(csvBytes, StandardCharsets.UTF_8);
 
         // then
-        // 150.00 BRL / 5.00 = 30.00 USD, 150.00 BRL / 6.00 = 25.00 EUR
-        assertTrue(csv.contains("2026-11-10 12:00:00;PURCHASE;Alimentação;Almoço executivo;150.00;APPROVED;;30.00;25.00"));
+        // 150,50 BRL / 5 = 30,10 USD e 150,50 BRL / 6 = 25,08 EUR
+        assertTrue(csv.contains("2026-11-10 12:00:00;PURCHASE;Alimentação;Almoço executivo;150,50;APPROVED;;30,10;25,08"));
     }
 
     @Test
@@ -259,14 +241,14 @@ class TransactionReportServiceTest {
                 "Depósito em conta", Instant.parse("2026-11-10T15:00:00Z"),
                 TransactionStatus.APPROVED, null, List.of());
 
-        given(transactions.findVisibleByUserId(userId)).willReturn(List.of(tx));
+        given(transactions.findVisibleByUserIdBetween(userId, NOVEMBER_START, DECEMBER_START)).willReturn(List.of(tx));
 
         // when
         byte[] csvBytes = service.generateCsvReport(userId, null, null);
         String csv = new String(csvBytes, StandardCharsets.UTF_8);
 
         // then
-        assertTrue(csv.contains("2026-11-10 12:00:00;DEPOSIT;Depósito;Depósito em conta;500.00;APPROVED;;;"));
+        assertTrue(csv.contains("2026-11-10 12:00:00;DEPOSIT;Depósito;Depósito em conta;500,00;APPROVED;;;"));
     }
 
     @Test
@@ -278,7 +260,7 @@ class TransactionReportServiceTest {
                 "Lanche \"Especial\"; combo\ncom batata", Instant.parse("2026-11-10T15:00:00Z"),
                 TransactionStatus.APPROVED, null, List.of());
 
-        given(transactions.findVisibleByUserId(userId)).willReturn(List.of(tx));
+        given(transactions.findVisibleByUserIdBetween(userId, NOVEMBER_START, DECEMBER_START)).willReturn(List.of(tx));
 
         // when
         byte[] csvBytes = service.generateCsvReport(userId, null, null);
@@ -298,7 +280,7 @@ class TransactionReportServiceTest {
                 "Compra recusada", Instant.parse("2026-11-10T15:00:00Z"),
                 TransactionStatus.REJECTED, "Saldo insuficiente para a transação", List.of());
 
-        given(transactions.findVisibleByUserId(userId)).willReturn(List.of(tx));
+        given(transactions.findVisibleByUserIdBetween(userId, NOVEMBER_START, DECEMBER_START)).willReturn(List.of(tx));
 
         // when
         byte[] csvBytes = service.generateCsvReport(userId, null, null);

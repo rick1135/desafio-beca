@@ -39,17 +39,32 @@ public interface TransactionJpaRepository extends JpaRepository<TransactionEntit
             @Param("status") TransactionStatus status
     );
 
-    @Query("""
-        select t from TransactionEntity t
-        where t.originUserId = :userId
-           or (t.destinationUserId = :userId
+    String VISIBLE_TO_USER = """
+        (t.originUserId = :userId
+            or (t.destinationUserId = :userId
                and t.type = :transferType
-               and t.status = :approvedStatus)
+               and t.status = :approvedStatus))
+        """;
+
+    @Query("select t from TransactionEntity t where " + VISIBLE_TO_USER + """
         order by t.creationDate desc, t.id desc
         """)
     List<TransactionEntity> findVisibleByUserId(
             @Param("userId") Long userId,
             @Param("transferType") TransactionType transferType,
             @Param("approvedStatus") TransactionStatus approvedStatus
+    );
+
+    @Query("select t from TransactionEntity t where " + VISIBLE_TO_USER + """
+          and t.creationDate >= :startInclusive
+          and t.creationDate < :endExclusive
+        order by t.creationDate desc, t.id desc
+        """)
+    List<TransactionEntity> findVisibleByUserIdBetween(
+            @Param("userId") Long userId,
+            @Param("transferType") TransactionType transferType,
+            @Param("approvedStatus") TransactionStatus approvedStatus,
+            @Param("startInclusive") Instant startInclusive,
+            @Param("endExclusive") Instant endExclusive
     );
 }

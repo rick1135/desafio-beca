@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.Base64;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.hamcrest.Matchers.startsWith;
@@ -104,15 +105,19 @@ class TransactionReportControllerTest {
                 .willReturn(Optional.of(new AuthenticatedUser(1L, "Ana", "ana@example.com")));
 
         given(reportService.generateCsvReport(1L, LocalDate.parse("2026-11-01"), null))
-                .willThrow(new InvalidTransactionException("Para filtrar por período, informe a data inicial e a data final."));
+                .willThrow(new InvalidTransactionException("Para filtrar por período, informe a data inicial e a data final.",
+                        Map.of("dataFim", "Informe este campo junto com a outra data.")));
 
         // when / then
         mvc.perform(get("/reports/transactions/csv")
                         .header(HttpHeaders.AUTHORIZATION, basicAuth("ana@example.com", "Senha123"))
+                        .accept("text/csv")
                         .param("dataInicio", "2026-11-01"))
                 .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith("application/json"))
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("Para filtrar por período, informe a data inicial e a data final."));
+                .andExpect(jsonPath("$.message").value("Para filtrar por período, informe a data inicial e a data final."))
+                .andExpect(jsonPath("$.details.dataFim").isNotEmpty());
     }
 
     @Test
@@ -123,7 +128,9 @@ class TransactionReportControllerTest {
                 .willReturn(Optional.of(new AuthenticatedUser(1L, "Ana", "ana@example.com")));
 
         given(reportService.generateCsvReport(1L, LocalDate.parse("2025-01-01"), LocalDate.parse("2026-01-02")))
-                .willThrow(new InvalidTransactionException("O período do relatório não pode ser superior a 1 ano."));
+                .willThrow(new InvalidTransactionException("O período do relatório não pode ser superior a 1 ano.",
+                        Map.of("dataInicio", "Deve ficar a no máximo um ano de dataFim.",
+                                "dataFim", "Deve ficar a no máximo um ano de dataInicio.")));
 
         // when / then
         mvc.perform(get("/reports/transactions/csv")
@@ -132,7 +139,9 @@ class TransactionReportControllerTest {
                         .param("dataFim", "2026-01-02"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("O período do relatório não pode ser superior a 1 ano."));
+                .andExpect(jsonPath("$.message").value("O período do relatório não pode ser superior a 1 ano."))
+                .andExpect(jsonPath("$.details.dataInicio").isNotEmpty())
+                .andExpect(jsonPath("$.details.dataFim").isNotEmpty());
     }
 
     @Test
@@ -143,7 +152,9 @@ class TransactionReportControllerTest {
                 .willReturn(Optional.of(new AuthenticatedUser(1L, "Ana", "ana@example.com")));
 
         given(reportService.generateCsvReport(1L, LocalDate.parse("2026-11-30"), LocalDate.parse("2026-11-01")))
-                .willThrow(new InvalidTransactionException("A data inicial deve ser anterior ou igual à data final."));
+                .willThrow(new InvalidTransactionException("A data inicial deve ser anterior ou igual à data final.",
+                        Map.of("dataInicio", "Deve ser anterior ou igual a dataFim.",
+                                "dataFim", "Deve ser posterior ou igual a dataInicio.")));
 
         // when / then
         mvc.perform(get("/reports/transactions/csv")
@@ -152,7 +163,9 @@ class TransactionReportControllerTest {
                         .param("dataFim", "2026-11-01"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("A data inicial deve ser anterior ou igual à data final."));
+                .andExpect(jsonPath("$.message").value("A data inicial deve ser anterior ou igual à data final."))
+                .andExpect(jsonPath("$.details.dataInicio").isNotEmpty())
+                .andExpect(jsonPath("$.details.dataFim").isNotEmpty());
     }
 
     @Test
@@ -166,7 +179,8 @@ class TransactionReportControllerTest {
         mvc.perform(get("/reports/transactions/csv")
                         .header(HttpHeaders.AUTHORIZATION, basicAuth("ana@example.com", "Senha123"))
                         .param("dataInicio", "2026-13-45"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details.dataInicio").isNotEmpty());
 
         verifyNoInteractions(reportService);
     }
